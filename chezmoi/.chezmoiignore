@@ -1,0 +1,14 @@
+{{- $hosts := .hosts -}}
+{{- $vpn := 0 -}}
+{{- $backupHosts := 0 -}}
+{{- range $hosts -}}
+{{- if hasKey . "openvpn" }}{{ $vpn = add1 $vpn }}{{ end -}}
+{{- if get . "backup" }}{{ $backupHosts = add1 $backupHosts }}{{ end -}}
+{{- end -}}
+{{- if gt $vpn 1 }}{{ fail "Select only one OpenVPN router" }}{{ end -}}
+{{ if not (and (hasKey . "backup") $backupHosts) }}
+scripts/backup-openwrt.conf
+{{ end }}
+{{ if not $vpn }}
+scripts/update-openvpn-password.conf
+{{ end }}

@@ -1,10 +1,11 @@
 # Config for backup-openwrt.sh (shell KEY=VALUE syntax).
-# Copy to backup-openwrt.conf (-c) or to ~/.config/openwrt-scripts/backup-openwrt.conf
-# (the default; dotfiles renders it from its private toml) and adjust.
+# The default file is ~/.config/openwrt-infra/scripts/backup-openwrt.conf.
+# Edit ~/sync/openwrt/infra/chezmoi.toml for a managed setup, or pass
+# a standalone copy of this example with -c.
 
 # Whitespace-separated list of [user@]host to back up in one pass
 # (anything ssh accepts, incl. ~/.ssh/config aliases)
-HOSTS="rtr1 rtr2"
+HOSTS="router-a router-b"
 
 # Where to store the backups; layout: BACKUP_DIR/<host>/<host>-<type>-<timestamp>.<ext>
 BACKUP_DIR="$HOME/backups/openwrt"
@@ -23,8 +24,14 @@ TYPES="sysupgrade packages user-packages overlay"
 # Keep this many newest backups per host+type; 0 = keep everything
 KEEP=10
 
-# Extra ssh options
-SSH_OPTS="-o ConnectTimeout=10"
+# Positive seconds. The download limit includes connection setup.
+CONNECT_TIMEOUT=5
+DOWNLOAD_TIMEOUT=30
+# Limit each SSH command separately, including each raw partition read.
+SSH_COMMAND_TIMEOUT=3600
+
+# Extra ssh options. Set ConnectTimeout above.
+SSH_OPTS=""
 
 # Options for list-user-packages.sh in the user-packages type
 USER_PACKAGES_OPTS="-m rom"

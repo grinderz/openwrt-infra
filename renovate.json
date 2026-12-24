@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Renovate on GitHub keeps the tooling pins: workflow actions, pre-commit hook revs, the pre-commit version of the Makefile and the shellcheck release of the CI workflow. The scripts themselves have no dependencies."
+    "Renovate on GitHub updates workflow actions, pre-commit hooks, Ruff, pre-commit, ShellCheck and the chezmoi binary used in CI."
   ],
   "extends": [
     "config:recommended",
@@ -37,7 +37,35 @@
       "groupName": "pre-commit hooks"
     }
   ],
+  "customDatasources": {
+    "chezmoi-release": {
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/twpayne/chezmoi/releases?per_page=10",
+      "transformTemplates": [
+        "[$[draft = false and prerelease = false].($v := $substringAfter(tag_name, 'v'); {'version': $v, 'releaseTimestamp': published_at, 'hash': assets[name = ('chezmoi_' & $v & '_linux_amd64.tar.gz')].digest})]",
+        "{'sourceUrl': 'https://github.com/twpayne/chezmoi', 'releases': [$[$type(hash) = 'string'][$contains(hash, /^sha256:[0-9a-f]{64}$/)].{'version': version, 'releaseTimestamp': releaseTimestamp, 'digest': $substringAfter(hash, 'sha256:')}]}"
+      ]
+    },
+    "shellcheck-release": {
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/koalaman/shellcheck/releases?per_page=10",
+      "transformTemplates": [
+        "[$[draft = false and prerelease = false and $contains(tag_name, /^v[0-9]+[.][0-9]+[.][0-9]+$/)].($v := $substringAfter(tag_name, 'v'); {'version': $v, 'releaseTimestamp': published_at, 'hash': assets[name = ('shellcheck-v' & $v & '.linux.x86_64.tar.xz')].digest})]",
+        "{'sourceUrl': 'https://github.com/koalaman/shellcheck', 'releases': [$[$type(hash) = 'string'][$contains(hash, /^sha256:[0-9a-f]{64}$/)].{'version': version, 'releaseTimestamp': releaseTimestamp, 'digest': $substringAfter(hash, 'sha256:')}]}"
+      ]
+    }
+  },
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "ruff, run through uvx at the version of the Makefile",
+      "managerFilePatterns": [
+        "/^Makefile$/"
+      ],
+      "matchStrings": [
+        "RUFF_VERSION \\?= (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "ruff",
+      "datasourceTemplate": "pypi"
+    },
     {
       "customType": "regex",
       "description": "pre-commit, run through uvx at the version of the Makefile",
@@ -52,16 +80,29 @@
     },
     {
       "customType": "regex",
-      "description": "shellcheck release installed by the CI lint job",
+      "description": "Update the CI ShellCheck version and its Linux x86_64 archive checksum together",
       "managerFilePatterns": [
         "/^\\.github/workflows/ci\\.yml$/"
       ],
       "matchStrings": [
-        "SHELLCHECK_VERSION: (?<currentValue>\\S+)"
+        "SHELLCHECK_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)\\r?\\n[ \\t]+SHELLCHECK_SHA256: (?<currentDigest>[0-9a-f]{64})"
       ],
       "depNameTemplate": "koalaman/shellcheck",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v(?<version>.+)$"
+      "datasourceTemplate": "custom.shellcheck-release",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Update the CI chezmoi version and its Linux amd64 archive checksum together",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/ci\\.yml$/"
+      ],
+      "matchStrings": [
+        "CHEZMOI_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)\\r?\\n[ \\t]+CHEZMOI_SHA256: (?<currentDigest>[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "twpayne/chezmoi",
+      "datasourceTemplate": "custom.chezmoi-release",
+      "versioningTemplate": "semver"
     }
   ]
 }

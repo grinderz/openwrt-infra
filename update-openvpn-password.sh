@@ -15,13 +15,13 @@
 #
 #   -c file      config file, shell KEY=VALUE format, see
 #                update-openvpn-password.conf.example; default when omitted:
-#                $XDG_CONFIG_HOME/openwrt-scripts/update-openvpn-password.conf. Recognized keys:
+#                $XDG_CONFIG_HOME/openwrt-infra/scripts/update-openvpn-password.conf. Recognized keys:
 #                  HOST      [user@]host of the device (required)
 #                  IFACE     interface name with proto 'openvpn' (required)
 #                  USERNAME  also update the username (optional)
 #                  PASSWORD_CMD  shell command that prints the new password
 #                            on its first stdout line, e.g. a password
-#                            manager lookup: PASSWORD_CMD="pass show vpn/rtr1"
+#                            manager lookup: PASSWORD_CMD="pass show vpn/router-a"
 #                            (optional; -p takes precedence)
 #                  WAIT      seconds to wait for the interface to come up
 #                            after the restart, 0 disables the check
@@ -29,13 +29,13 @@
 #   -p password  new password. Without -p it comes from PASSWORD_CMD if set,
 #                otherwise from stdin: either interactively (silent prompt)
 #                or piped, e.g.:
-#                  pass show vpn/rtr1 | ./update-openvpn-password.sh -c rtr1.conf
+#                  pass show vpn/router-a | ./update-openvpn-password.sh -c router-a.conf
 #   -u username  also update the username (overrides USERNAME from config)
 #   -n           dry run: show what would be changed, do not modify anything
 #   -v           verbose output to stderr
 #
-# The password never appears on a command line (local or remote): it travels
-# base64-encoded over the ssh stdin, so it is not visible in ps on either side.
+# SSH carries the password over stdin. Use a password manager or a pipe:
+# -p exposes the argument locally and remote uci set takes it as an argument.
 
 set -eu
 
@@ -52,14 +52,17 @@ VERBOSE=0
 DRYRUN=0
 CONFIG=
 PASSWORD=
-USERNAME_ARG=
+cli_password=
+cli_username=
+cli_verbose=0
+cli_dry_run=0
 while getopts "vnc:p:u:" opt; do
     case $opt in
-        v) VERBOSE=1 ;;
-        n) DRYRUN=1 ;;
+        v) cli_verbose=1 ;;
+        n) cli_dry_run=1 ;;
         c) CONFIG=$OPTARG ;;
-        p) PASSWORD=$OPTARG ;;
-        u) USERNAME_ARG=$OPTARG ;;
+        p) cli_password=$OPTARG ;;
+        u) cli_username=$OPTARG ;;
         *) usage ;;
     esac
 done
@@ -74,12 +77,17 @@ IFACE=
 USERNAME=
 PASSWORD_CMD=
 WAIT=30
+# In particular, keep -n -p dummy from switching to a live credential.
+readonly cli_password cli_username cli_verbose cli_dry_run
 load_config "$CONFIG"
+if [ "$cli_dry_run" = 1 ]; then DRYRUN=1; fi
+if [ "$cli_verbose" = 1 ]; then VERBOSE=1; fi
+[ -n "$cli_password" ] && PASSWORD=$cli_password
 
 [ -n "$HOST" ]  || die "HOST is not set in $CONFIG"
 [ -n "$IFACE" ] || die "IFACE is not set in $CONFIG"
 check_uint WAIT "$WAIT"
-[ -n "$USERNAME_ARG" ] && USERNAME=$USERNAME_ARG
+[ -n "$cli_username" ] && USERNAME=$cli_username
 
 vlog "config: $CONFIG (host: $HOST, interface: $IFACE)"
 
@@ -88,10 +96,10 @@ vlog "config: $CONFIG (host: $HOST, interface: $IFACE)"
 if [ -z "$PASSWORD" ] && [ -n "$PASSWORD_CMD" ]; then
     # First stdout line of the command; its own newline is stripped by read
     vlog "password: running PASSWORD_CMD"
-    PASSWORD=$(eval "$PASSWORD_CMD") || die "PASSWORD_CMD failed: $PASSWORD_CMD"
+    PASSWORD=$(eval "$PASSWORD_CMD") || die "PASSWORD_CMD failed"
     PASSWORD=${PASSWORD%%
 *}
-    [ -n "$PASSWORD" ] || die "PASSWORD_CMD produced no output: $PASSWORD_CMD"
+    [ -n "$PASSWORD" ] || die "PASSWORD_CMD produced no output"
 fi
 
 if [ -z "$PASSWORD" ]; then
@@ -113,9 +121,17 @@ fi
 
 # base64 makes the values safe to embed into the remote script regardless of
 # quotes/newlines in the password, and keeps them off the ssh command line
-PW_B64=$(printf '%s' "$PASSWORD" | base64 | tr -d '\n')
+encode() {
+    # Never send a partial result when the encoder fails.
+    encoded=$(printf '%s' "$1" | base64) || return 1
+    [ -n "$encoded" ] || return 1
+    printf '%s' "$encoded" | tr -d '\n'
+}
+PW_B64=$(encode "$PASSWORD")
+HOST_B64=$(encode "$HOST")
+IFACE_B64=$(encode "$IFACE")
 USER_B64=
-[ -n "$USERNAME" ] && USER_B64=$(printf '%s' "$USERNAME" | base64 | tr -d '\n')
+if [ -n "$USERNAME" ]; then USER_B64=$(encode "$USERNAME"); fi
 
 # --- remote update ------------------------------------------------------------
 
@@ -123,11 +139,13 @@ USER_B64=
 # prepended to the script and both travel over stdin, so no secret ever
 # becomes a command-line argument.
 {
-    printf "VERBOSE='%s' DRYRUN='%s' HOST='%s' IFACE='%s' WAIT='%s'\n" \
-        "$VERBOSE" "$DRYRUN" "$HOST" "$IFACE" "$WAIT"
+    printf "VERBOSE='%s' DRYRUN='%s' HOST_B64='%s' IFACE_B64='%s' WAIT='%s'\n" \
+        "$VERBOSE" "$DRYRUN" "$HOST_B64" "$IFACE_B64" "$WAIT"
     printf "PW_B64='%s' USER_B64='%s'\n" "$PW_B64" "$USER_B64"
     cat <<'REMOTE'
 set -eu
+HOST=$(printf '%s' "$HOST_B64" | base64 -d)
+IFACE=$(printf '%s' "$IFACE_B64" | base64 -d)
 
 vlog() {
     if [ "$VERBOSE" = 1 ]; then
@@ -195,7 +213,9 @@ inline)
     # Replace the 2nd line of the <auth-user-pass> block (password) and,
     # if given, the 1st (username). Values are passed via the environment:
     # awk -v would mangle backslashes in the password.
-    tmp="$ovpn.tmp.$$"
+    umask 077
+    tmp=$(mktemp "$ovpn.tmp.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
     pw="$pw" user="$user" awk '
         /^<auth-user-pass>/  { print; inblk = 1; ln = 0; next }
         /^<\/auth-user-pass>/ { inblk = 0; print; next }
@@ -209,6 +229,7 @@ inline)
     # cat instead of mv keeps the original file's owner and permissions
     cat "$tmp" > "$ovpn"
     rm -f "$tmp"
+    trap - EXIT
     vlog "updated <auth-user-pass> block in $ovpn"
     ;;
 file)
