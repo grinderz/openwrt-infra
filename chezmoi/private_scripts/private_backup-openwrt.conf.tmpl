@@ -1,0 +1,19 @@
+{{- $hosts := list -}}
+{{- range .hosts -}}
+{{- if get . "backup" }}{{ $hosts = append $hosts (default (get . "name") (get . "ssh")) }}{{ end -}}
+{{- end -}}
+HOSTS="{{ join " " $hosts }}"
+BACKUP_DIR="{{ .backup.dir }}"
+TYPES="{{ .backup.types }}"
+KEEP={{ .backup.keep }}
+{{ if hasKey .backup "connect_timeout" -}}
+CONNECT_TIMEOUT={{ .backup.connect_timeout }}
+{{ end -}}
+{{ if hasKey .backup "download_timeout" -}}
+DOWNLOAD_TIMEOUT={{ .backup.download_timeout }}
+{{ end -}}
+{{ if hasKey .backup "ssh_command_timeout" -}}
+SSH_COMMAND_TIMEOUT={{ .backup.ssh_command_timeout }}
+{{ end -}}
+SSH_OPTS="{{ .backup.ssh_opts }}"
+USER_PACKAGES_OPTS="{{ .backup.user_packages_opts }}"

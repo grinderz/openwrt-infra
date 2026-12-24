@@ -22,22 +22,81 @@ expect_count() {
 $(cat "$1")"
 }
 
+# Each dry run puts the current time in archive names. Use one timestamp
+# so the full plans can be compared even across a second boundary.
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/date" <<'STUB'
+#!/bin/sh
+[ "$*" = '+%Y%m%d-%H%M%S' ] || exit 1
+echo 20260101-000000
+STUB
+chmod +x "$TMP/bin/date"
+export PATH="$TMP/bin:$PATH"
+
 echo "== backup-openwrt.sh -n"
-mkdir -p "$TMP/bk/rtr1"
+mkdir -p "$TMP/bk/router-a"
 for t in 20250101-000000 20250201-000000 20250301-000000; do
-    : > "$TMP/bk/rtr1/rtr1-sysupgrade-$t.tar.gz"
+    : > "$TMP/bk/router-a/router-a-sysupgrade-$t.tar.gz"
 done
-printf 'HOSTS="rtr1 root@rtr2"\nBACKUP_DIR="%s"\nTYPES="sysupgrade packages"\nKEEP=2\n' "$TMP/bk" > "$TMP/backup.conf"
+printf 'HOSTS="router-a root@router-b"\nBACKUP_DIR="%s"\nTYPES="sysupgrade packages"\nKEEP=2\n' "$TMP/bk" > "$TMP/backup.conf"
 "$ROOT/backup-openwrt.sh" -n -c "$TMP/backup.conf" > "$TMP/backup.out" || fail "backup-openwrt.sh -n exited $?"
 expect_count "$TMP/backup.out" 4 '^would back up: '
-expect_count "$TMP/backup.out" 2 '^would back up: root@rtr2 .* -> .*/bk/rtr2/rtr2-'
+expect_count "$TMP/backup.out" 2 '^would back up: root@router-b .* -> .*/bk/router-b/router-b-'
 # KEEP=2 with three old archives plus the planned one: the two oldest go
 expect_count "$TMP/backup.out" 2 '^would prune: '
-expect_count "$TMP/backup.out" 1 '^would prune: .*/rtr1-sysupgrade-20250101-000000.tar.gz$'
-expect_count "$TMP/backup.out" 1 '^would prune: .*/rtr1-sysupgrade-20250201-000000.tar.gz$'
-[ -e "$TMP/bk/rtr1/rtr1-sysupgrade-20250101-000000.tar.gz" ] || fail "dry run pruned a file"
-[ ! -e "$TMP/bk/rtr2" ] || fail "dry run created a host directory"
+expect_count "$TMP/backup.out" 1 '^would prune: .*/router-a-sysupgrade-20250101-000000.tar.gz$'
+expect_count "$TMP/backup.out" 1 '^would prune: .*/router-a-sysupgrade-20250201-000000.tar.gz$'
+[ -e "$TMP/bk/router-a/router-a-sysupgrade-20250101-000000.tar.gz" ] || fail "dry run pruned a file"
+[ ! -e "$TMP/bk/router-b" ] || fail "dry run created a host directory"
 "$ROOT/backup-openwrt.sh" -n -t bogus -c "$TMP/backup.conf" >/dev/null 2>&1 && fail "backup-openwrt.sh -n accepted an unknown type"
+
+echo "== default client paths"
+export HOME="$TMP/home"
+unset XDG_CONFIG_HOME
+mkdir -p "$HOME/.config/openwrt-infra/scripts"
+cp "$TMP/backup.conf" "$HOME/.config/openwrt-infra/scripts/backup-openwrt.conf"
+"$ROOT/backup-openwrt.sh" -n > "$TMP/home.out"
+cmp "$TMP/backup.out" "$TMP/home.out" || fail "default backup configuration"
+
+export XDG_CONFIG_HOME="$TMP/custom"
+mkdir -p "$XDG_CONFIG_HOME/openwrt-infra/scripts"
+cp "$TMP/backup.conf" "$XDG_CONFIG_HOME/openwrt-infra/scripts/backup-openwrt.conf"
+"$ROOT/backup-openwrt.sh" -n > "$TMP/xdg.out"
+cmp "$TMP/backup.out" "$TMP/xdg.out" || fail "XDG backup configuration"
+# Read the helper directly. The OpenVPN script contacts the router even with -n.
+vpn_config=$(sh -c '. "$1"; default_config update-openvpn-password' sh "$ROOT/lib.sh")
+[ "$vpn_config" = "$XDG_CONFIG_HOME/openwrt-infra/scripts/update-openvpn-password.conf" ] \
+    || fail "XDG OpenVPN configuration"
+
+echo "== OpenVPN profile transport"
+cat > "$TMP/bin/ssh" <<'STUB'
+#!/bin/sh
+cat > "$HOME/remote.sh"
+STUB
+chmod +x "$TMP/bin/ssh"
+cat > "$TMP/vpn.conf" <<'CONF'
+HOST=router
+IFACE="vpn'1"
+USERNAME='name$HOME'
+DRYRUN=0
+PASSWORD=profile
+USERNAME_ARG=profile
+CONF
+HOME="$TMP" "$ROOT/update-openvpn-password.sh" -n -p dummy -u cli -c "$TMP/vpn.conf"
+sh -n "$TMP/remote.sh"
+# Read only the preamble of the synthetic payload, never the router commands.
+sed '/^vlog()/,$d' "$TMP/remote.sh" > "$TMP/preamble"
+[ "$(sh -ec '. "$1"; printf "%s/%s" "$HOST" "$IFACE"' sh "$TMP/preamble")" = "router/vpn'1" ] \
+    || fail "OpenVPN interface was changed in transit"
+[ "$(sh -ec '. "$1"; printf "%s/%s/%s" "$DRYRUN" "$PW_B64" "$USER_B64"' sh "$TMP/preamble")" = "1/ZHVtbXk=/Y2xp" ] \
+    || fail "OpenVPN config overrode explicit preview or credentials"
+rm "$TMP/remote.sh"
+printf '%s\n' '#!/bin/sh' 'echo Zg==' 'exit 1' > "$TMP/bin/base64"
+chmod +x "$TMP/bin/base64"
+if HOME="$TMP" "$ROOT/update-openvpn-password.sh" -n -p dummy -c "$TMP/vpn.conf"; then
+    fail "OpenVPN accepted partial encoder output"
+fi
+[ ! -e "$TMP/remote.sh" ] || fail "OpenVPN contacted SSH after encoder failure"
 
 echo "== usage errors"
 "$ROOT/unpack-firmware.sh" -n >/dev/null 2>&1 && fail "unpack-firmware.sh -n ran without an image"

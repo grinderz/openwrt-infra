@@ -9,15 +9,23 @@ repos:
     hooks:
       - id: check-yaml
       - id: check-json
+        # Both the adblock overlay and the generated feed list contain JSON.
+        types: [text]
+        files: '\.(json|feeds)$'
       - id: check-added-large-files
+        args: [--enforce-all]
       - id: check-merge-conflict
         args: ['--assume-in-merge']
+      # OpenWrt sources the hooks via hotplug-call.
       - id: check-shebang-scripts-are-executable
+        exclude: '^infra/files/openwrt/etc/hotplug\.d/'
       - id: check-executables-have-shebangs
+        exclude: '^infra/files/openwrt/etc/hotplug\.d/'
       - id: check-symlinks
       - id: mixed-line-ending
         args: ['--fix=no']
       - id: end-of-file-fixer
+        exclude: '^chezmoi/'
       - id: fix-byte-order-marker
       - id: trailing-whitespace
         args: ['--markdown-linebreak-ext=md']
@@ -29,6 +37,9 @@ repos:
     rev: v8.30.1
     hooks:
       - id: gitleaks
+        # The default staged-only scan sees an empty index on a CI checkout.
+        pass_filenames: true
+        entry: bash -ec 'for path; do gitleaks dir --config .gitleaks.toml --no-banner --redact --verbose -- "$path"; done' --
 
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.12
@@ -37,6 +48,7 @@ repos:
 
   # a broken renovate.json silently stops the PRs
   - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: 45.3.2
+    rev: 45.44.5
     hooks:
       - id: renovate-config-validator
+        args: [--no-global]

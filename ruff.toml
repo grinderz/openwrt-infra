@@ -1,0 +1,7 @@
+target-version = "py311"
+
+[format]
+quote-style = "single"
+
+[lint.isort]
+known-first-party = ["file_plan", "inventory", "router_files"]

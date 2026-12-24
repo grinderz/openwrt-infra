@@ -1,0 +1,5 @@
+# rendered by pyinfra (openwrt-infra infra/deploys/openwrt-adblock.py) from
+# adblock.allow of this host in the private chezmoi.toml; edit there
+{% for domain in adblock_allow -%}
+{{ domain }}
+{% endfor -%}

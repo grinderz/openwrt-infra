@@ -1,2 +1,8 @@
 *.conf
+!/infra/files/openwrt/etc/nut/upssched.conf
+!/infra/files/openwrt/etc/sysctl.d/12-tcp-tuning.conf
+chezmoi.toml
+*.boltdb
+__pycache__/
+.ruff_cache/
 .idea/

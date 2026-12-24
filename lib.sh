@@ -16,10 +16,10 @@ die() {
 }
 
 # Default config of a script when -c is not given:
-# $XDG_CONFIG_HOME/openwrt-scripts/<name>.conf (dotfiles renders these from
+# $XDG_CONFIG_HOME/openwrt-infra/scripts/<name>.conf (chezmoi renders these from
 # the router inventory in its private toml); $1 = name without .conf
 default_config() {
-    echo "${XDG_CONFIG_HOME:-$HOME/.config}/openwrt-scripts/$1.conf"
+    echo "${XDG_CONFIG_HOME:-$HOME/.config}/openwrt-infra/scripts/$1.conf"
 }
 
 # Check that a config file exists and source it; $1 = path
@@ -41,4 +41,38 @@ check_uint() {
     case $2 in
         ''|*[!0-9]*) die "$1 must be a number (got '$2')" ;;
     esac
+}
+
+# Both scripts accept the same positive timeouts in seconds. Zero would
+# disable curl's or GNU timeout's time limit.
+configure_timeouts() {
+    CONNECT_TIMEOUT=${CONNECT_TIMEOUT-5}
+    DOWNLOAD_TIMEOUT=${DOWNLOAD_TIMEOUT-30}
+    SSH_COMMAND_TIMEOUT=${SSH_COMMAND_TIMEOUT-3600}
+    check_uint CONNECT_TIMEOUT "$CONNECT_TIMEOUT"
+    check_uint DOWNLOAD_TIMEOUT "$DOWNLOAD_TIMEOUT"
+    check_uint SSH_COMMAND_TIMEOUT "$SSH_COMMAND_TIMEOUT"
+    [ "$CONNECT_TIMEOUT" -gt 0 ] || die "CONNECT_TIMEOUT must be positive"
+    [ "$DOWNLOAD_TIMEOUT" -gt 0 ] || die "DOWNLOAD_TIMEOUT must be positive"
+    [ "$SSH_COMMAND_TIMEOUT" -gt 0 ] || die "SSH_COMMAND_TIMEOUT must be positive"
+    export CONNECT_TIMEOUT DOWNLOAD_TIMEOUT SSH_COMMAND_TIMEOUT
+}
+
+# Check the local timer before starting SSH. Offline previews and local
+# package baselines never need it. Each invocation gets its own deadline.
+run_timed_ssh() {
+    ssh_timer=$(command -v timeout || command -v gtimeout) \
+        || die "GNU timeout or gtimeout is required for SSH backups"
+
+    # Keep SSH in the foreground so it can prompt for a key passphrase on /dev/tty.
+    "$ssh_timer" --foreground --kill-after=5 "$SSH_COMMAND_TIMEOUT" ssh "$@" || {
+        ssh_status=$?
+        case $ssh_status in
+            124|137)
+                # Exit even inside a retry loop or a best-effort probe.
+                echo "ERROR: SSH command timed out after ${SSH_COMMAND_TIMEOUT}s" >&2
+                exit "$ssh_status" ;;
+        esac
+        return "$ssh_status"
+    }
 }

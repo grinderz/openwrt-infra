@@ -1,0 +1,29 @@
+# Copy to ~/sync/openwrt/infra/chezmoi.toml on a trusted administration machine.
+# Use an SSH alias, also used for private files under hosts/<alias>/.
+[[data.hosts]]
+name = "router"
+ssh = "router-example"
+backup = true
+deploy = "etc/sysctl.d/*@keep modem-reset.sh"
+
+[data.hosts.adblock]
+allow = ["example.org"]
+
+# Optional. Select at most one router for OpenVPN password updates.
+[data.hosts.openvpn]
+iface = "vpn"
+username = "example"
+password_cmd = "passp show vpn/example"
+wait = 30
+
+# Shared settings for all hosts with backup = true.
+[data.backup]
+dir = "$HOME/backups/openwrt"
+types = "sysupgrade packages user-packages"
+keep = 7
+# Optional timeouts in seconds for backups.
+connect_timeout = 5
+download_timeout = 30
+ssh_command_timeout = 3600
+ssh_opts = ""
+user_packages_opts = "-m rom"
