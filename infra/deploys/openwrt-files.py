@@ -3,9 +3,9 @@
 The host's `deploy` string in [[data.hosts]] keeps the format of the
 retired deploy.sh, one entry per pattern:
 `<file|glob>[:mode[:user[:group]]][@boot][@keep]`, globs relative to
-files/openwrt/ (openwrt_files_dir in the group data). Top-level files land in
-/usr/bin, files in a subdirectory mirror the device root
-(etc/sysctl.d/x -> /etc/sysctl.d/x). Without :mode the local executable bit
+files/openwrt/ (openwrt_files_dir in the group data). Public files must be
+in subdirectories mirroring the device root (usr/bin/x -> /usr/bin/x,
+etc/sysctl.d/x -> /etc/sysctl.d/x). Without :mode the local executable bit
 decides (755, else 644). User and group, as in chown, are left alone when
 empty or absent (`etc/x:640::nutmon` sets the group only). @boot puts the
 remote path into /etc/rc.local before the final `exit 0`, @keep into

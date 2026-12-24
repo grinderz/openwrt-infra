@@ -4,7 +4,7 @@
 name = "router"
 ssh = "router-example"
 backup = true
-deploy = "etc/sysctl.d/*@keep modem-reset.sh"
+deploy = "etc/sysctl.d/*@keep usr/bin/modem-reset.sh"
 
 [data.hosts.adblock]
 allow = ["example.org"]

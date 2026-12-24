@@ -121,7 +121,18 @@ The `openwrt-files` deployment does not install packages.
 
 The `deploy` string contains space-separated entries of the form
 `<pattern>[:mode[:user[:group]]][@boot][@keep]` under `infra/files/openwrt/`.
-Top-level files go to `/usr/bin`. Subdirectories mirror the router root.
+Each path mirrors the router root. For example, `usr/bin/modem-reset.sh`
+installs as `/usr/bin/modem-reset.sh`. Keep public files in subdirectories.
+If a `deploy` pattern selects a file directly under `infra/files/openwrt/`,
+the planner rejects the entire plan.
+
+When updating an existing TOML, prefix bare script names and patterns
+with `usr/bin/` in each router's `deploy` string. Preserve the order, mode,
+owner and flags. For example, `patch-*.sh@boot@keep` becomes
+`usr/bin/patch-*.sh@boot@keep`. The installed paths stay the same.
+Use the pyinfra dry run above to check each router's plan.
+`make config.check` checks the local profiles without expanding deploy globs.
+
 `@boot` registers a startup command in `/etc/rc.local` and `@keep` adds the path
 to `/etc/sysupgrade.conf`. Changes under `/etc/sysctl.d/` reload sysctl.
 

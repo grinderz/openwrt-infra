@@ -73,9 +73,6 @@ def plan_files(name, data):
     if not name or name == '..' or Path(name).name != name or sync_metadata(name):
         raise ValueError(f'invalid host directory {name!r}')
     deploy_dir = Path(data.openwrt_files_dir).expanduser()
-    dest_dir = Path(data.openwrt_dest_dir)
-    if not dest_dir.is_absolute() or '..' in dest_dir.parts:
-        raise ValueError(f'invalid destination {dest_dir}')
     private_dir = Path(data.openwrt_private_dir).expanduser() / name
 
     planned = []
@@ -85,9 +82,12 @@ def plan_files(name, data):
         if not matched:
             raise ValueError(f'{name}: no files match {pattern!r} in {deploy_dir}')
         for src, rel in matched:
-            dest = Path('/') / rel if '/' in rel else dest_dir / rel
+            if '/' not in rel:
+                raise ValueError(
+                    f'{name}: public file needs a router directory: {rel!r}'
+                )
             default = '755' if src.stat().st_mode & 0o111 else '644'
-            planned.append((src, str(dest), mode or default, user, group, boot, keep))
+            planned.append((src, f'/{rel}', mode or default, user, group, boot, keep))
 
     for src, rel in matches(private_dir, '**/*'):
         mode = '700' if src.stat().st_mode & 0o111 else '600'

@@ -21,7 +21,7 @@ class InventoryTest(unittest.TestCase):
 [[data.hosts]]
 name = 'a'
 ssh = 'first'
-deploy = 'modem-reset.sh'
+deploy = 'usr/bin/modem-reset.sh'
 backup = true
 [data.hosts.openvpn]
 password_cmd = 'not for inventory'
@@ -33,7 +33,8 @@ allow = ['example.org']
 
     def test_selects_one_alias_and_only_deploy_fields(self):
         self.assertEqual(
-            select_host(self.config, 'first'), [('first', {'deploy': 'modem-reset.sh'})]
+            select_host(self.config, 'first'),
+            [('first', {'deploy': 'usr/bin/modem-reset.sh'})],
         )
         self.assertEqual(
             select_host(self.config, 'second'),

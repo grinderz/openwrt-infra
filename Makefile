@@ -91,7 +91,7 @@ lint: lint.shellcheck lint.ruff lint.pre-commit ## Run all linters
 lint.shellcheck: ## Run shellcheck on every script and config example
 	shellcheck --format=gcc -s sh $(SHELL_SCRIPTS)
 	shellcheck --format=gcc -s sh -e SC2034 $(CONF_EXAMPLES)
-	shellcheck -s sh infra/scripts/*.sh infra/scripts/tests/*.sh infra/files/openwrt/*.sh \
+	shellcheck -s sh infra/scripts/*.sh infra/scripts/tests/*.sh infra/files/openwrt/usr/bin/*.sh \
 		infra/files/openwrt/etc/hotplug.d/*/* infra/files/openwrt/etc/nut/upssched-cmd
 
 .PHONY: lint.ruff
