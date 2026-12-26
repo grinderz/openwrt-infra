@@ -30,6 +30,8 @@ jobs:
           persist-credentials: false
 
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          cache-dependency-glob: Makefile
 
       - name: Install ShellCheck
         working-directory: ${{ runner.temp }}
