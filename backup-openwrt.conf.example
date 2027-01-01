@@ -1,6 +1,6 @@
 # Config for backup-openwrt.sh (shell KEY=VALUE syntax).
 # The default file is ~/.config/openwrt-infra/scripts/backup-openwrt.conf.
-# Edit ~/sync/openwrt/infra/chezmoi.toml for a managed setup, or pass
+# Edit ~/.config/openwrt-infra/source/chezmoi.toml for a managed setup, or pass
 # a standalone copy of this example with -c.
 
 # Whitespace-separated list of [user@]host to back up in one pass
