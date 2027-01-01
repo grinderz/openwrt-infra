@@ -58,8 +58,8 @@ jobs:
       - name: install chezmoi for template tests
         working-directory: ${{ runner.temp }}
         env:
-          CHEZMOI_VERSION: 2.75.0
-          CHEZMOI_SHA256: b98d9f3b398399417924a8f999b36a3bad6f970d0758897f7299abf437e18f84
+          CHEZMOI_VERSION: 2.75.1
+          CHEZMOI_SHA256: f7bd1fc238c8d5d21f7f1e9de4b9c81408f45f4b7856e001fa5185b19cf5ef26
         run: |
           archive="chezmoi_${CHEZMOI_VERSION}_linux_amd64.tar.gz"
           curl -fsSLO "https://github.com/twpayne/chezmoi/releases/download/v${CHEZMOI_VERSION}/$archive"
