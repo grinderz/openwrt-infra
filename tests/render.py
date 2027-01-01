@@ -49,19 +49,23 @@ class RenderTest(unittest.TestCase):
         return {k: v for k, v in json.loads(dump).items() if v['type'] != 'dir'}
 
     def test_default_paths_and_xdg(self):
-        # A matching profile is absent from status. This checks the actual
+        # A matching profile is absent from status. Check the actual
         # destination without applying any templates.
         vpn = 'scripts/update-openvpn-password.conf'
         contents = self.render()[vpn]['contents']
-        home = self.base / 'home'
-        private = home / 'sync/openwrt/infra'
-        private.mkdir(parents=True)
+        private = self.base / 'synced'
+        private.mkdir()
         (private / 'chezmoi.toml').write_text(self.config.read_text())
-        for override in (None, '', str(self.xdg)):
+        (private / 'hosts').mkdir()
+        for i, override in enumerate((None, '', str(self.xdg))):
             with self.subTest(override=override):
+                home = self.base / f'home-{i}'
+                home.mkdir()
                 xdg = Path(override) if override else home / '.config'
-                profile = xdg / 'openwrt-infra' / vpn
-                profile.parent.mkdir(parents=True, exist_ok=True)
+                dest = xdg / 'openwrt-infra'
+                profile = dest / vpn
+                profile.parent.mkdir(parents=True)
+                (dest / 'source').symlink_to(private, target_is_directory=True)
                 profile.write_text(contents)
                 profile.chmod(0o600)
                 env = {'PATH': os.environ['PATH'], 'HOME': str(home)}
@@ -80,10 +84,15 @@ class RenderTest(unittest.TestCase):
                 self.assertNotIn(vpn, status.stdout)
                 self.assertNotIn('Inactive profile', status.stderr)
                 self.assertTrue((home / '.local/state/openwrt-infra').is_dir())
+                self.assertTrue((dest / 'source').is_symlink())
+                self.assertEqual(
+                    set(private.rglob('*')),
+                    {private / 'chezmoi.toml', private / 'hosts'},
+                )
 
     def test_first_apply_in_empty_home(self):
         home = self.base / 'new-home'
-        private = home / 'sync/openwrt/infra'
+        private = home / 'custom'
         private.mkdir(parents=True)
         (private / 'chezmoi.toml').write_text("""
 [[data.hosts]]
@@ -96,7 +105,11 @@ keep = 2
 ssh_opts = ""
 user_packages_opts = ""
 """)
-        env = {'PATH': os.environ['PATH'], 'HOME': str(home)}
+        env = {
+            'PATH': os.environ['PATH'],
+            'HOME': str(home),
+            'OPENWRT_CONFIG': str(private / 'chezmoi.toml'),
+        }
         subprocess.run(
             ['make', '-s', 'config.apply', 'config.verify'],
             cwd=ROOT,

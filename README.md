@@ -13,18 +13,22 @@ On Arch Linux install pyinfra from the AUR with `yay -S pyinfra`. If
 install `python-cyclopts` from extra. On macOS use `uv tool install pyinfra`
 and GNU Make (`gmake`).
 
-Start with [chezmoi.example.toml](chezmoi.example.toml). Use a private
-directory outside the Git checkout. Share it only with trusted administration
-devices. The private directory has the following layout.
+Local profiles and router deployments use the same inventory at
+`$XDG_CONFIG_HOME/openwrt-infra/source/chezmoi.toml`. An unset or empty
+`XDG_CONFIG_HOME` defaults to `~/.config`. Keep the private directory
+outside the Git checkout and share it only with trusted administration
+devices. Link `source` to that directory, or create it and copy
+[chezmoi.example.toml](chezmoi.example.toml) to `source/chezmoi.toml`
+for a new inventory.
 
 ```text
-~/sync/openwrt/infra/
+~/.config/openwrt-infra/source/
 ├── chezmoi.toml
 └── hosts/<ssh-alias>/etc/...
 ```
 
-Set `OPENWRT_CONFIG` to use a different TOML file. The `hosts/` directory
-for private router files lives next to the selected TOML.
+Set `OPENWRT_CONFIG` to use a different TOML file. Deployments look for
+private router files in `hosts/` beside the selected inventory.
 The configuration contains trusted shell commands for retrieving passwords.
 Keep passwords in the password manager. Keep VPN sessions, backups and
 signing keys outside this tree.
@@ -45,7 +49,8 @@ make config.verify   # fail if installed profiles differ or inactive ones remain
 applies the profiles. For a [router deployment](#router-deployments),
 `args=--dry` goes to pyinfra and opens an SSH connection.
 
-The repository's `chezmoi/` templates render into `~/.config/openwrt-infra/`.
+The repository's `chezmoi/` templates render into the local
+`~/.config/openwrt-infra/scripts/` directory, alongside `source/`.
 Chezmoi keeps its own state in `~/.local/state/openwrt-infra/chezmoi.boltdb`.
 All clients honor `XDG_CONFIG_HOME`. Set `XDG_STATE_HOME` to relocate the state
 directory. A router deployment never runs chezmoi apply.
@@ -72,13 +77,23 @@ The [example](chezmoi.example.toml) also shows optional timeouts.
 Keep a private copy of the previous TOML, its `hosts/` directory and the
 installed profiles until `make config.verify` succeeds.
 
-**Migrate the TOML in one edit.** Rename `data.openwrt_hosts` to `data.hosts`
+If your inventory is in `~/sync/openwrt/infra/`, apply the OpenWrt links
+from dotfiles first. Check that `~/.config/openwrt-infra/source` points
+to that directory. The existing `scripts/` directory stays local.
+To use the inventory before setting up the link,
+set `OPENWRT_CONFIG="$HOME/sync/openwrt/infra/chezmoi.toml"` for the
+Make invocation.
+
+**For a legacy TOML, migrate all fields in one edit.**
+Rename `data.openwrt_hosts` to `data.hosts`
 including nested tables, and `[data.openwrt_scripts]` to `[data.backup]`.
 In that table rename `backup_dir`, `backup_types` and `backup_keep` to
 `dir`, `types` and `keep`. With only the host entries migrated,
 `make config.check` can succeed while the backup profile is skipped.
-On a fresh workstation that should run backups, confirm that
-`make config.status` lists `scripts/backup-openwrt.conf` before applying.
+
+Run `make config.check`. On a fresh workstation that should run backups,
+confirm that `make config.status` lists `scripts/backup-openwrt.conf`
+before applying.
 
 Check the profiles you use with the same `-c FILE` override as any scheduled
 jobs.
@@ -196,8 +211,8 @@ The workstation downloads each required manifest and device profile once
 per host using `curl` and reads `profiles.json` with `jq`. A failed download
 ends the run immediately. Package lists are kept only for this run.
 
-Set optional timeouts in `[data.backup]` in
-`~/sync/openwrt/infra/chezmoi.toml`. Use positive whole seconds.
+Set optional timeouts in `[data.backup]` in the selected inventory.
+Use positive whole seconds.
 
 | TOML key | Shell setting | Default | Scope |
 |---|---|---|---|

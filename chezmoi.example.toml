@@ -1,4 +1,4 @@
-# Copy to ~/sync/openwrt/infra/chezmoi.toml on a trusted administration machine.
+# Copy to ~/.config/openwrt-infra/source/chezmoi.toml on a trusted workstation.
 # Use an SSH alias, also used for private files under hosts/<alias>/.
 [[data.hosts]]
 name = "router"

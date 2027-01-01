@@ -4,10 +4,10 @@ MAKEFLAGS += --warn-undefined-variables
 .SHELLFLAGS := -o errtrace -o pipefail -o noclobber -o errexit -o nounset -c
 SHELL := bash
 
-export OPENWRT_CONFIG ?= $(HOME)/sync/openwrt/infra/chezmoi.toml
 XDG_CONFIG_HOME ?=
 XDG_STATE_HOME ?=
 CONFIG_DIR := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/openwrt-infra
+export OPENWRT_CONFIG ?= $(CONFIG_DIR)/source/chezmoi.toml
 STATE_DIR := $(or $(XDG_STATE_HOME),$(HOME)/.local/state)/openwrt-infra
 CHEZMOI = chezmoi --source "$(CURDIR)/chezmoi" --config "$(OPENWRT_CONFIG)" \
 	--destination "$(CONFIG_DIR)" --persistent-state "$(STATE_DIR)/chezmoi.boltdb"

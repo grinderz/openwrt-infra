@@ -77,6 +77,38 @@ allow = ['example.org']
             with self.assertRaises(ValueError):
                 router_inventory(read_data(self.config))
 
+    def test_make_deploy_uses_hosts_beside_selected_inventory(self):
+        home = self.config.parent
+        source = home / '.config/openwrt-infra/source'
+        source.parent.mkdir(parents=True)
+        private = home / 'synced'
+        private.mkdir()
+        (private / 'chezmoi.toml').write_text('[[data.hosts]]\nname="linked"\n')
+        source.symlink_to(private, target_is_directory=True)
+        fake = home / 'pyinfra'
+        # Load the same inventory and group defaults without connecting to SSH.
+        fake.write_text("""#!/bin/sh
+exec python3 -B - <<'PY'
+from pathlib import Path
+from runpy import run_path
+name, _ = run_path('openwrt.py')['openwrt'][0]
+hosts = run_path('group_data/openwrt.py')['openwrt_private_dir']
+print((Path(hosts) / name / 'fixture').read_text())
+PY
+""")
+        fake.chmod(0o700)
+        env = {'PATH': f'{home}:{os.environ["PATH"]}', 'HOME': str(home)}
+        for alias, directory in [('linked', private), ('first', home)]:
+            with self.subTest(alias=alias):
+                host = directory / 'hosts' / alias
+                host.mkdir(parents=True)
+                (host / 'fixture').write_text(alias)
+                args = ['make', '-s', f'infra.openwrt.{alias}']
+                if alias == 'first':
+                    args.append(f'OPENWRT_CONFIG={self.config}')
+                result = subprocess.check_output(args, cwd=ROOT, env=env, text=True)
+                self.assertEqual(result.strip(), alias)
+
     def test_make_forwards_deploy_and_alias(self):
         fake = self.config.parent / 'pyinfra'
         fake.write_text(
