@@ -11,8 +11,6 @@ export OPENWRT_CONFIG ?= $(CONFIG_DIR)/source/chezmoi.toml
 STATE_DIR := $(or $(XDG_STATE_HOME),$(HOME)/.local/state)/openwrt-infra
 CHEZMOI = chezmoi --source "$(CURDIR)/chezmoi" --config "$(OPENWRT_CONFIG)" \
 	--destination "$(CONFIG_DIR)" --persistent-state "$(STATE_DIR)/chezmoi.boltdb"
-PYINFRA_SSH_KEY ?=
-export PYINFRA_SSH_KEY
 deploy ?= openwrt-files
 args ?=
 ADBLOCK_BRANCH ?= openwrt-25.12
@@ -70,8 +68,13 @@ infra.openwrt.%: ## Run one pyinfra deploy on the exact SSH alias (args=--dry to
 		*) echo "Select deploy=openwrt-files or deploy=openwrt-adblock" >&2; exit 2 ;;
 	esac
 	cd infra
+	# Only an unset key enables discovery. An empty override keeps the current agent.
+	if [[ -z "$${PYINFRA_SSH_KEY+x}" ]]; then
+		PYINFRA_SSH_KEY=$$(python3 -B ssh_agent_key.py)
+	fi
 	set -- pyinfra openwrt.py "deploys/$$OPENWRT_DEPLOY.py" $(args)
 	if [[ -n "$$PYINFRA_SSH_KEY" ]]; then
+		export PYINFRA_SSH_KEY
 		exec ssh-agent bash -ec 'ssh-add -q "$$PYINFRA_SSH_KEY"; exec "$$@"' bash "$$@"
 	fi
 	exec "$$@"

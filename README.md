@@ -119,9 +119,21 @@ leaves inactive files untouched.
 Each `[[data.hosts]]` entry supplies one SSH alias (`ssh`, falling
 back to `name`). For `user@router`, use the full value in the Make
 target and private directory. Pyinfra passes the username and hostname
-separately to SSH. Pick one exact alias per invocation. Use an existing SSH
-agent or set `PYINFRA_SSH_KEY` to an absolute key path to load it into a
-temporary agent for that run. Public uploads to Dropbear use SCP.
+separately to SSH. Pick one exact alias per invocation. Public uploads
+to Dropbear use SCP.
+
+For SSH security keys such as a YubiKey, Make checks the chosen alias
+with `ssh -G`. If it has one `IdentityFile` and the adjacent `.pub` file
+identifies an Ed25519-SK or ECDSA-SK key, Make loads that identity into a
+temporary OpenSSH agent for this run. This follows the machine-specific
+key in the SSH config rendered by dotfiles. Touch the key when it blinks,
+including on dry runs. Other keys and aliases with multiple identities
+use pyinfra's normal authentication.
+
+Set `PYINFRA_SSH_KEY` to an absolute key path to choose the identity
+explicitly. Pass `PYINFRA_SSH_KEY=` to skip discovery and keep using
+the current agent. Both overrides work in the environment or on the
+Make command line.
 
 ```sh
 make infra.openwrt.router-example deploy=openwrt-files args=--dry
@@ -150,6 +162,19 @@ Use the pyinfra dry run above to check each router's plan.
 
 `@boot` registers a startup command in `/etc/rc.local` and `@keep` adds the path
 to `/etc/sysupgrade.conf`. Changes under `/etc/sysctl.d/` reload sysctl.
+
+On rtr3, deploy `usr/bin/patch-fw4-offload.sh@boot@keep` together with
+`etc/nftables.d/11-fixttl-rtr3.nft@keep`. Flowtable hits skip the IPv4
+TTL 64 rules in prerouting and postrouting. When this file is present,
+the patch prevents TCP and UDP flows entering or leaving `wwan0` from
+joining the flowtable. Other interfaces retain the threshold of 30
+original-direction packets.
+
+To apply the patch before the next boot, run `/usr/bin/patch-fw4-offload.sh`
+on the router. A changed template triggers `fw4 check` and `fw4 reload`.
+Verify both interface exclusions on the `flow add @ft` rule with
+`nft list chain inet fw4 forward`. The flowtable device list can still
+include `wwan0`.
 
 Files under `hosts/<ssh-alias>/` mirror the device root with `@keep` and
 mode 0600 or 0700 for executables. Check that the intended service can

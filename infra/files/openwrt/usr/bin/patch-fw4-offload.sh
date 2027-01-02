@@ -1,15 +1,16 @@
 #!/bin/sh
-# Patches the firewall4 ruleset template so flow offload only starts after a
-# connection has seen 30 packets: short-lived connections stay on the normal
-# path where accounting/QoS still see them, only long flows get offloaded.
-# Runs on the device; idempotent, safe to re-run. A sysupgrade brings the
-# stock template back, so keep it in the boot sequence (@boot in deploy.conf)
-# to re-apply after upgrades.
+# Delay offload until 30 original-direction packets for accounting and QoS.
+# A sysupgrade restores the stock template. Keep this script in the deploy
+# map with @boot@keep so it runs again after upgrades.
 set -eu
 
 FW_TPL=/usr/share/firewall4/templates/ruleset.uc
-RULE='meta l4proto { tcp, udp } flow offload @ft;'
-PATCHED='meta l4proto { tcp, udp } ct original packets ge 30 flow offload @ft;'
+TTL_RULES=/etc/nftables.d/11-fixttl-rtr3.nft
+MATCH='meta l4proto { tcp, udp }'
+THRESHOLD='ct original packets ge 30 flow offload @ft;'
+STOCK="$MATCH flow offload @ft;"
+DEFAULT="$MATCH $THRESHOLD"
+LTE="$MATCH iifname != \"wwan0\" oifname != \"wwan0\" $THRESHOLD"
 
 log() {
     logger -t fw4-patch "$*"
@@ -18,17 +19,34 @@ log() {
 
 [ -f "$FW_TPL" ] || { log "ERROR: $FW_TPL not found (firewall4 not installed?)"; exit 1; }
 
-# Already patched — nothing to do
-grep -qF "$PATCHED" "$FW_TPL" && exit 0
-
-if ! grep -qF "$RULE" "$FW_TPL"; then
-    log "WARNING: offload rule not found in $FW_TPL, patch NOT applied"
-    exit 1
+# A flowtable hit skips both TTL hooks. Either direction can add the flow,
+# so exclude both directions on the router that deploys these rules.
+desired=$DEFAULT
+if [ -f "$TTL_RULES" ]; then
+    desired=$LTE
 fi
 
-sed -i "s/$RULE/$PATCHED/" "$FW_TPL"
-# Verify before reloading: a silently failed sed must not pass as patched
-grep -qF "$PATCHED" "$FW_TPL" || { log "ERROR: patching $FW_TPL failed"; exit 1; }
+offload_rule() {
+    sed -n '/flow offload @ft;/ {
+        s/^[[:space:]]*//
+        s/[[:space:]]*$//
+        p
+    }' "$FW_TPL"
+}
 
-fw4 reload || { log "ERROR: fw4 reload failed after patching"; exit 1; }
+# Only replace one known rule. The running image may already have the delay.
+current=$(offload_rule)
+case "$current" in
+    "$desired") exit 0 ;;
+    "$STOCK"|"$DEFAULT"|"$LTE") ;;
+    *) log "ERROR: missing, ambiguous or unknown offload rule in $FW_TPL"; exit 1 ;;
+esac
+
+sed -i".fw4-$$" "s/$current/$desired/" "$FW_TPL"
+if [ "$(offload_rule)" != "$desired" ] || ! fw4 check || ! fw4 reload; then
+    mv -f "$FW_TPL.fw4-$$" "$FW_TPL"
+    log "ERROR: offload patch failed, restored $FW_TPL"
+    exit 1
+fi
+rm -f "$FW_TPL.fw4-$$"
 log "flow offload patch applied"

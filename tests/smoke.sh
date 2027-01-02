@@ -98,6 +98,48 @@ if HOME="$TMP" "$ROOT/update-openvpn-password.sh" -n -p dummy -c "$TMP/vpn.conf"
 fi
 [ ! -e "$TMP/remote.sh" ] || fail "OpenVPN contacted SSH after encoder failure"
 
+echo "== firewall offload and LTE TTL"
+(
+    cd "$TMP"
+    sed -e 's|^FW_TPL=.*|FW_TPL=./ruleset.uc|' -e 's|^TTL_RULES=.*|TTL_RULES=./ttl.nft|' \
+        "$ROOT/infra/files/openwrt/usr/bin/patch-fw4-offload.sh" > patch.sh
+    printf '%s\n' '#!/bin/sh' 'exit 0' > bin/logger
+    cat > bin/fw4 <<'STUB'
+#!/bin/sh
+echo "$1" >> calls
+[ "$1" != "${FAIL_AT:-}" ]
+STUB
+    chmod +x bin/logger bin/fw4
+    stock='meta l4proto { tcp, udp } flow offload @ft;'
+    delay='meta l4proto { tcp, udp } ct original packets ge 30 flow offload @ft;'
+    lte='meta l4proto { tcp, udp } iifname != "wwan0" oifname != "wwan0" ct original packets ge 30 flow offload @ft;'
+    printf '  %s\n' "$stock" > ruleset.uc
+    sh patch.sh
+    grep -Fxq "  $delay" ruleset.uc || fail "unexpected change on router without TTL rules"
+    touch ttl.nft
+    for rule in "$delay" "$stock"; do
+        printf '  %s\n' "$rule" > ruleset.uc
+        : > calls
+        sh patch.sh
+        sh patch.sh
+        grep -Fxq "  $lte" ruleset.uc || fail "missing bidirectional LTE exclusion"
+        [ "$(cat calls)" = "$(printf 'check\nreload')" ] || fail "expected one checked reload"
+    done
+    for step in check reload; do
+        printf '%s\n' "$delay" > ruleset.uc
+        : > calls
+        if FAIL_AT="$step" sh patch.sh 2>error; then fail "ignored fw4 $step failure"; fi
+        grep -q 'restored' error || fail "missing rollback report"
+        [ "$(cat ruleset.uc)" = "$delay" ] || fail "lost original template on $step failure"
+        if [ "$step" = check ]; then expect_count calls 0 reload; fi
+    done
+    printf '%s\n%s\n' "$stock" "$delay" > ruleset.uc
+    : > calls
+    if sh patch.sh 2>error; then fail "accepted two offload rules"; fi
+    grep -q 'ambiguous' error || fail "missing offload rule warning"
+    [ ! -s calls ] || fail "reloaded ambiguous template"
+)
+
 echo "== usage errors"
 "$ROOT/unpack-firmware.sh" -n >/dev/null 2>&1 && fail "unpack-firmware.sh -n ran without an image"
 "$ROOT/list-user-packages.sh" >/dev/null 2>&1 && fail "list-user-packages.sh ran without -m"

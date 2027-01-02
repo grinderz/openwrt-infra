@@ -97,7 +97,11 @@ print((Path(hosts) / name / 'fixture').read_text())
 PY
 """)
         fake.chmod(0o700)
-        env = {'PATH': f'{home}:{os.environ["PATH"]}', 'HOME': str(home)}
+        env = {
+            'PATH': f'{home}:{os.environ["PATH"]}',
+            'HOME': str(home),
+            'PYINFRA_SSH_KEY': '',
+        }
         for alias, directory in [('linked', private), ('first', home)]:
             with self.subTest(alias=alias):
                 host = directory / 'hosts' / alias
@@ -143,3 +147,81 @@ PY
                     self.assertIn(
                         f'first openwrt.py deploys/{deploy}.py --dry', run.stdout
                     )
+
+
+class DeployKeyTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix='openwrt agent ')
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name)
+        config = home / 'inventory.toml'
+        config.write_text('[[data.hosts]]\nssh="alice@router"\n')
+        self.key = home / 'test identity'
+        self.key.touch()
+        self.public = self.key.with_suffix('.pub')
+        self.public.write_text('sk-ssh-ed25519@openssh.com fixture\n')
+        self.env = {
+            'PATH': f'{home}:{os.environ["PATH"]}',
+            'HOME': str(home),
+            'OPENWRT_CONFIG': str(config),
+            'SETTINGS': 'identityagent none\nidentityfile ~/test identity',
+        }
+        # Record invocations without using a real SSH config, agent or key.
+        commands = {
+            'ssh': 'echo "ssh $*" >&2; echo "$SETTINGS"',
+            'ssh-agent': 'echo agent >&2; exec "$@"',
+            'ssh-add': 'test "$#" = 2 && test "$1" = -q || exit 1\n'
+            'echo "add $2" >&2; exit "${ADD_STATUS:-0}"',
+            'pyinfra': 'echo "$OPENWRT_TARGET $*"',
+        }
+        for name, body in commands.items():
+            path = home / name
+            path.write_text(f'#!/bin/sh\n{body}\n')
+            path.chmod(0o700)
+
+    def deploy(self, *args, alias='alice@router', success=True):
+        result = subprocess.run(
+            ['make', '-s', f'infra.openwrt.{alias}', 'args=--dry --diff', *args],
+            cwd=ROOT,
+            env=self.env,
+            text=True,
+            capture_output=True,
+        )
+        if success:
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                result.stdout.strip(),
+                'alice@router openwrt.py deploys/openwrt-files.py --dry --diff',
+            )
+        else:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, '')
+        return result.stderr
+
+    def test_selects_fido_identity_with_spaces(self):
+        self.assertEqual(
+            self.deploy().splitlines(),
+            ['ssh -G -T alice@router', 'agent', f'add {self.key}'],
+        )
+
+    def test_explicit_key_and_empty_override_skip_discovery(self):
+        self.env['PYINFRA_SSH_KEY'] = '/custom/other key'
+        self.assertEqual(self.deploy().splitlines(), ['agent', 'add /custom/other key'])
+        self.assertEqual(self.deploy('PYINFRA_SSH_KEY='), '')
+
+    def test_leaves_other_identities_to_pyinfra(self):
+        expected = 'ssh -G -T alice@router\n'
+        self.env['SETTINGS'] += '\nidentityfile ~/second'
+        self.assertEqual(self.deploy(), expected)
+        self.env['SETTINGS'] = 'identityfile ~/test identity'
+        self.public.write_text('ssh-ed25519 fixture\n')
+        self.assertEqual(self.deploy(), expected)
+        self.public.unlink()
+        self.assertEqual(self.deploy(), expected)
+
+    def test_refuses_unknown_alias_before_ssh(self):
+        self.assertNotIn('ssh -G', self.deploy(alias='unknown', success=False))
+
+    def test_failed_add_stops_deployment(self):
+        self.env['ADD_STATUS'] = '1'
+        self.assertIn(f'add {self.key}', self.deploy(success=False))
